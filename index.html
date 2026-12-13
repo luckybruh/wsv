@@ -52,6 +52,7 @@ li:last-child{border-bottom:0}
 .q.on{border-color:var(--acc);background:var(--chip);font-weight:700}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 #bar div{max-width:720px;margin:0 auto;display:flex;gap:8px}
+#by{display:block;max-width:720px;margin:5px auto 0;text-align:right;font-size:10px;line-height:1;color:var(--mute);opacity:.85}
 #store{flex:1;min-width:0;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 #send{flex:none;border:0;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:15px;border-radius:10px;padding:12px 14px;cursor:pointer}
 #send:disabled{opacity:.45}
@@ -90,7 +91,7 @@ header h1,header .how{text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(43,58,
 </div>
 <div style="text-align:center;padding:22px 0 100px"><a id="staff" href="#" style="color:#6b7480;font-size:12px;text-decoration:none;border:1px solid #2a313b;border-radius:8px;padding:6px 12px">Staff</a></div>
 
-<div id="bar"><div><input id="store" placeholder="Your store name" autocomplete="organization"><button id="send" disabled>Send order on WhatsApp</button></div></div>
+<div id="bar"><div><input id="store" placeholder="Your store name" autocomplete="organization"><button id="send" disabled>Send order on WhatsApp</button></div><small id="by">Created by Mohammad</small></div>
 <div id="pk"><div><p>Who do you want to send this order to?</p><button data-ph="14106899664">Anan A</button><button data-ph="16029109085">Mohammad S</button><button data-ph="16026198457">Omar M</button><button data-ph="">Pick any contact or group</button><button id="pkx" class="x">Cancel</button></div></div>
 <div id="fb"><div><p>Your phone blocked the copy button. Press and hold the text, choose Select all, then Copy.</p><textarea id="fbt" readonly></textarea><button id="fbx">Done</button></div></div>
 
