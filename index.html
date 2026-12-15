@@ -77,11 +77,13 @@ header h1,header .how{text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(43,58,
 @keyframes nwp{0%,100%{transform:rotate(-6deg) scale(1)}50%{transform:rotate(-6deg) scale(1.14)}}
 @media (prefers-reduced-motion:reduce){.nw{animation:none}}
 .cap{margin-left:8px;font-size:12px;font-weight:600;opacity:.7;white-space:nowrap}
+.credit{margin:2px 0 8px;font-size:14px;color:#e8cf8f;letter-spacing:.3px}.credit b{color:#f6e2a8;font-weight:700}
 </style>
 </head>
 <body>
 <header>
 <h1 id="title">WSV INVENTORY</h1>
+<p class="credit">Site by <b>Mohammad Samad</b></p>
 <p class="how"><b>How to order:</b> type a number next to each flavor you want, add your store name at the bottom, then tap <b>Send order on WhatsApp</b>. You can also use this page just to view our inventory.</p>
 <button class="all" id="all" disabled>Copy full list</button>
 </header>
@@ -151,9 +153,18 @@ function build(){
   const rl=rq(); if(rl.length){ msg+='\nREQUESTS (not on list)\n'+rl.join('\n')+'\n'; }
   return msg.trim();
 }
+function logSend_() {
+  try {
+    var n = 0;
+    Object.keys(Q).forEach(function (k) { n += Q[k].n; });
+    var dv = /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'phone' : 'computer';
+    new Image().src = 'https://script.google.com/macros/s/AKfycbxRQUafMgTapUdG0P0peGIfHfwep1IZbgyOqe6t4c-vI7Az1XOXLQExwf2smQXvxOf_/exec?l=1&ev=sendorder&s=' + encodeURIComponent(store.value.trim().slice(0, 80)) + '&n=' + n + '&dv=' + dv;
+  } catch (e) {}
+}
 function go(ph){
   const msg=build(); if(!msg) return;
   const url='https://wa.me/'+ph+'?text='+encodeURIComponent(msg);
+  logSend_();
   window.open(url,'_blank') || (location.href=url);
 }
 const pk=document.getElementById('pk');
