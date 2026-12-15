@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WSV Order Check</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#12151c;color:#eef1f6;padding:16px;-webkit-text-size-adjust:100%}
+  h1{font-size:20px;margin:4px 0 2px}
+  .sub{color:#9aa4b5;font-size:14px;margin:0 0 14px}
+  .card{background:#1b2030;border:1px solid #2a3144;border-radius:12px;padding:12px;margin:0 0 12px}
+  textarea{width:100%;min-height:180px;background:#0f1218;color:#eef1f6;border:1px solid #2a3144;border-radius:10px;padding:10px;font:14px/1.4 inherit,monospace;font-family:ui-monospace,Menlo,monospace}
+  button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 14px;margin:6px 6px 0 0;background:#2a3144;color:#eef1f6;-webkit-tap-highlight-color:transparent}
+  button.go{background:#5fbf7a;color:#0b2414}
+  button.pm{width:40px;height:40px;padding:0;font-size:20px}
+  .hint{min-height:20px;font-size:14px;color:#f3c969;margin:8px 0}
+  .sec h3{margin:0 0 8px;font-size:16px}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid #2a3144}
+  .row:first-of-type{border-top:0}
+  .name{flex:1;font-size:15px;padding-right:8px}
+  .ctl{display:flex;align-items:center;gap:8px}
+  .ctl span{min-width:58px;text-align:center;font-weight:700}
+  .ctl small{color:#9aa4b5;font-weight:400}
+  .done .name{text-decoration:line-through;opacity:.6}
+  .tot{display:flex;justify-content:space-between;padding:4px 0;font-size:15px}
+  #msg{width:100%;min-height:160px;margin-top:6px}
+  .note{color:#9aa4b5;font-size:13px;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="gate" class="card">
+  <h1>WSV Order Check</h1>
+  <p class="sub">Staff only. Enter the staff passphrase.</p>
+  <input id="pw" type="password" placeholder="Passphrase" style="width:100%;padding:12px;border-radius:10px;border:1px solid #2a3144;background:#0f1218;color:#eef1f6;font-size:16px">
+  <button class="go" id="unlock">Open</button>
+  <div class="hint" id="pwhint"></div>
+</div>
+
+<div id="app" hidden>
+  <h1>WSV Order Check</h1>
+  <p class="sub">Paste the customer's WhatsApp order below, then tap Check this order.</p>
+
+  <div class="card">
+    <textarea id="src" placeholder="Paste the order here"></textarea>
+    <button class="go" id="go">Check this order</button>
+    <button id="sample">Load a sample</button>
+    <button id="clr">Clear</button>
+    <div class="hint" id="hint"></div>
+    <div class="note" id="status"></div>
+  </div>
+
+  <div id="res" hidden>
+    <div id="list"></div>
+    <div class="card" id="reqbox" hidden>
+      <h3>Customer requests</h3>
+      <div id="reqs" style="white-space:pre-wrap;font-size:14px"></div>
+    </div>
+    <div class="card">
+      <h3>Reply to send</h3>
+      <textarea id="msg"></textarea>
+      <button class="go" id="copy">Copy message</button>
+      <button id="wa">Open in WhatsApp</button>
+    </div>
+    <div class="card" id="invoice"></div>
+  </div>
+</div>
+
+<script>
+// SHA-256 of the staff passphrase. The passphrase itself is not stored here.
+const PW_HASH = 'db47940f5b06087d870c697690e10b708b9f321c04b1855f853e76ff8069597c';
+const SAMPLE = "WSV ORDER\nStore: N3\n\nREFOG Refill Pods (2 Pods 80K Puffs Each)\n1 Jewel Mango\n1 Strawberry Watermelon\n1 Peach Mango Watermelon\n\nGB Pulse 15K\n2 Pink Lemonade\n3 Blue Razz Ice\n\nAlso I need kang vapes wasn't on the list!";
+const $ = id => document.getElementById(id);
+let O = null;
+
+// Clean text: remove invisible characters that phones add when copying
+function clean(s){
+  return s.replace(/[​-‏‪-‮⁠﻿­]/g,'')
+          .replace(/ /g,' ')
+          .replace(/[–—]/g,'-')
+          .replace(/\r/g,'');
+}
+
+// Read the pasted order into products, items and requests
+function parse(text){
+  const lines = clean(text).split('\n').map(s => s.trim());
+  const out = {head:'', store:'', secs:[], reqs:[], extra:[]};
+  let cur = null, inReqs = false;
+  for(let i = 0; i < lines.length; i++){
+    const l = lines[i];
+    if(!l){ continue; }
+    if(/^WSV ORDER/i.test(l)){ out.head = l; continue; }
+    let m = l.match(/^Store:\s*(.*)$/i);
+    if(m){ out.store = m[1]; continue; }
+    if(inReqs){ out.reqs.push(l); continue; }
+    m = l.match(/^[•\-\s]*(\d+)\s*(?:x\s+)?(.+)$/i);
+    if(m){
+      if(!cur){ cur = {n:'Items', items:[]}; out.secs.push(cur); }
+      const q = +m[1];
+      cur.items.push({f:m[2].trim(), q:q, h:q});
+      continue;
+    }
+    // Not an item line. Blank-line gaps are the only place a new product can start.
+    const prevBlank = i > 0 && !lines[i-1];
+    const nextIsItem = i+1 < lines.length && /^[•\-\s]*\d+\s*(?:x\s+)?\S/.test(lines[i+1]);
+    if(prevBlank && nextIsItem){
+      cur = {n:l, items:[]}; out.secs.push(cur); continue;
+    }
+    if(prevBlank){ inReqs = true; out.reqs.push(l); continue; }
+    out.extra.push(l);
+  }
+  return out;
+}
+
+function kept(s){ return s.items.filter(it => !it.removed); }
+
+// Invoice summary at the bottom: total items and count per product
+function totals(){
+  const box = $('invoice'); box.replaceChildren();
+  const h3 = document.createElement('h3'); h3.textContent = 'Invoice summary'; box.appendChild(h3);
+  let grand = 0;
+  O.secs.forEach(s => {
+    const n = kept(s).reduce((t,it) => t + it.h, 0);
+    if(!kept(s).length) return;
+    grand += n;
+    const r = document.createElement('div'); r.className = 'tot';
+    const a = document.createElement('b'); a.textContent = s.n;
+    const b = document.createElement('span'); b.textContent = n;
+    r.append(a, b); box.appendChild(r);
+  });
+  const t = document.createElement('div'); t.className = 'tot';
+  t.style.borderTop = '1px solid #2a3144'; t.style.marginTop = '6px'; t.style.paddingTop = '8px';
+  const ta = document.createElement('b'); ta.textContent = 'Total items';
+  const tb = document.createElement('b'); tb.textContent = grand;
+  t.append(ta, tb); box.appendChild(t);
+  const note = document.createElement('div'); note.className = 'note';
+  note.textContent = 'Counts what is confirmed, not removed items.';
+  box.appendChild(note);
+}
+
+function render(){
+  const list = $('list'); list.replaceChildren();
+  O.secs.forEach(s => {
+    const c = document.createElement('div'); c.className = 'card sec';
+    const h = document.createElement('h3'); h.textContent = s.n; c.appendChild(h);
+    s.items.forEach(it => {
+      const r = document.createElement('div');
+      r.className = 'row' + (it.removed ? ' done' : (it.h < it.q ? ' done' : ''));
+      const nm = document.createElement('div'); nm.className = 'name'; nm.textContent = it.f;
+      nm.onclick = () => { if(!it.removed){ it.h = it.q; upd(); } };
+      const ctl = document.createElement('div'); ctl.className = 'ctl';
+      if(it.removed){
+        const undo = document.createElement('button'); undo.textContent = 'Undo';
+        undo.onclick = () => { it.removed = false; it.h = it.q; upd(); };
+        const lab = document.createElement('small'); lab.textContent = 'removed';
+        ctl.append(lab, undo);
+      } else {
+        const mi = document.createElement('button'); mi.className = 'pm'; mi.textContent = '\u2212';
+        mi.onclick = () => { if(it.h > 0) it.h--; upd(); };
+        const sp = document.createElement('span');
+        sp.textContent = it.h; const sm = document.createElement('small'); sm.textContent = ' of ' + it.q;
+        sp.appendChild(sm);
+        const pl = document.createElement('button'); pl.className = 'pm'; pl.textContent = '+';
+        pl.onclick = () => { if(it.h < it.q) it.h++; upd(); };
+        const rm = document.createElement('button'); rm.className = 'pm'; rm.textContent = '\u00D7';
+        rm.setAttribute('aria-label', 'Remove item');
+        rm.onclick = () => { it.removed = true; upd(); };
+        ctl.append(mi, sp, pl, rm);
+      }
+      r.append(nm, ctl); c.appendChild(r);
+    });
+    list.appendChild(c);
+  });
+  $('reqbox').hidden = !O.reqs.length;
+  $('reqs').textContent = O.reqs.join('\n');
+  totals();
+  build();
+  $('res').hidden = false;
+}
+
+// Build the reply: confirmed items, and anything we cannot fill (removed items are left out)
+function build(){
+  const ok = [], sorry = [];
+  O.secs.forEach(s => {
+    const items = kept(s);
+    const got = items.filter(it => it.h > 0);
+    const miss = items.filter(it => it.h < it.q);
+    if(got.length){ ok.push(s.n + '\n' + got.map(it => '  ' + it.h + ' ' + it.f).join('\n')); }
+    miss.forEach(it => sorry.push('  ' + (it.q - it.h) + ' ' + it.f + ' (' + s.n + ')'));
+  });
+  // Reply only lists what we don't have; no confirmation text
+  $('msg').value = sorry.length ? "Sorry, we don't have these:\n" + sorry.join('\n') : '';
+  const n = O.secs.reduce((t,s) => t + kept(s).length, 0);
+  $('status').textContent = 'Read ' + O.secs.length + ' products, ' + n + ' items' + (O.reqs.length ? ', ' + O.reqs.length + ' request lines' : '') + '.';
+}
+
+function upd(){ render(); }
+
+$('go').onclick = () => {
+  const t = $('src').value;
+  if(!t.trim()){ $('hint').textContent = 'Paste an order first.'; return; }
+  O = parse(t);
+  if(!O.secs.length){
+    $('hint').textContent = "I couldn't find any items. Items look like: 2 Blue Razz Ice";
+    $('res').hidden = true; $('list').replaceChildren(); $('status').textContent = 'Read 0 items.';
+    return;
+  }
+  $('hint').textContent = O.extra.length ? 'Check these lines, I could not read them as items: ' + O.extra.join(' | ') : '';
+  render();
+  $('res').scrollIntoView({behavior:'smooth', block:'start'});
+};
+$('sample').onclick = () => { $('src').value = SAMPLE; $('go').click(); };
+$('clr').onclick = () => { $('src').value = ''; $('list').replaceChildren(); $('res').hidden = true; $('hint').textContent = ''; $('status').textContent = ''; O = null; };
+$('copy').onclick = async () => {
+  try{ await navigator.clipboard.writeText($('msg').value); $('copy').textContent = 'Copied'; }
+  catch(e){ $('msg').select(); }
+  setTimeout(() => $('copy').textContent = 'Copy message', 1500);
+};
+$('wa').onclick = () => {
+  window.open('https://wa.me/?text=' + encodeURIComponent($('msg').value), '_blank');
+};
+async function sha256(text){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+$('unlock').onclick = async () => {
+  if(PW_HASH === 'PENDING'){ $('pwhint').textContent = 'Setup not finished.'; return; }
+  const ok = (await sha256($('pw').value)) === PW_HASH;
+  if(ok){ $('gate').hidden = true; $('app').hidden = false; }
+  else { $('pwhint').textContent = 'Wrong passphrase.'; }
+};
+$('pw').addEventListener('keydown', e => { if(e.key === 'Enter') $('unlock').click(); });
+</script>
+</body>
+</html>
