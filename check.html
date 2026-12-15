@@ -52,7 +52,6 @@
   </div>
 
   <div id="res" hidden>
-    <div class="card" id="totals"></div>
     <div id="list"></div>
     <div class="card" id="reqbox" hidden>
       <h3>Customer requests</h3>
@@ -64,6 +63,7 @@
       <button class="go" id="copy">Copy message</button>
       <button id="wa">Open in WhatsApp</button>
     </div>
+    <div class="card" id="invoice"></div>
   </div>
 </div>
 
@@ -113,17 +113,30 @@ function parse(text){
   return out;
 }
 
+function kept(s){ return s.items.filter(it => !it.removed); }
+
+// Invoice summary at the bottom: total items and count per product
 function totals(){
-  const box = $('totals'); box.replaceChildren();
-  const h = document.createElement('h3'); h.textContent = 'Totals by product'; box.appendChild(h);
+  const box = $('invoice'); box.replaceChildren();
+  const h3 = document.createElement('h3'); h3.textContent = 'Invoice summary'; box.appendChild(h3);
+  let grand = 0;
   O.secs.forEach(s => {
-    if(!s.items.length) return;
-    const tot = s.items.reduce((n,it) => n + it.q, 0);
+    const n = kept(s).reduce((t,it) => t + it.h, 0);
+    if(!kept(s).length) return;
+    grand += n;
     const r = document.createElement('div'); r.className = 'tot';
     const a = document.createElement('b'); a.textContent = s.n;
-    const b = document.createElement('span'); b.textContent = tot;
+    const b = document.createElement('span'); b.textContent = n;
     r.append(a, b); box.appendChild(r);
   });
+  const t = document.createElement('div'); t.className = 'tot';
+  t.style.borderTop = '1px solid #2a3144'; t.style.marginTop = '6px'; t.style.paddingTop = '8px';
+  const ta = document.createElement('b'); ta.textContent = 'Total items';
+  const tb = document.createElement('b'); tb.textContent = grand;
+  t.append(ta, tb); box.appendChild(t);
+  const note = document.createElement('div'); note.className = 'note';
+  note.textContent = 'Counts what is confirmed, not removed items.';
+  box.appendChild(note);
 }
 
 function render(){
@@ -132,18 +145,30 @@ function render(){
     const c = document.createElement('div'); c.className = 'card sec';
     const h = document.createElement('h3'); h.textContent = s.n; c.appendChild(h);
     s.items.forEach(it => {
-      const r = document.createElement('div'); r.className = 'row' + (it.h < it.q ? ' done' : '');
+      const r = document.createElement('div');
+      r.className = 'row' + (it.removed ? ' done' : (it.h < it.q ? ' done' : ''));
       const nm = document.createElement('div'); nm.className = 'name'; nm.textContent = it.f;
-      nm.onclick = () => { it.h = it.q; upd(); };
+      nm.onclick = () => { if(!it.removed){ it.h = it.q; upd(); } };
       const ctl = document.createElement('div'); ctl.className = 'ctl';
-      const mi = document.createElement('button'); mi.className = 'pm'; mi.textContent = '−';
-      mi.onclick = () => { if(it.h > 0) it.h--; upd(); };
-      const sp = document.createElement('span');
-      sp.textContent = it.h; const sm = document.createElement('small'); sm.textContent = ' of ' + it.q;
-      sp.appendChild(sm);
-      const pl = document.createElement('button'); pl.className = 'pm'; pl.textContent = '+';
-      pl.onclick = () => { if(it.h < it.q) it.h++; upd(); };
-      ctl.append(mi, sp, pl); r.append(nm, ctl); c.appendChild(r);
+      if(it.removed){
+        const undo = document.createElement('button'); undo.textContent = 'Undo';
+        undo.onclick = () => { it.removed = false; it.h = it.q; upd(); };
+        const lab = document.createElement('small'); lab.textContent = 'removed';
+        ctl.append(lab, undo);
+      } else {
+        const mi = document.createElement('button'); mi.className = 'pm'; mi.textContent = '\u2212';
+        mi.onclick = () => { if(it.h > 0) it.h--; upd(); };
+        const sp = document.createElement('span');
+        sp.textContent = it.h; const sm = document.createElement('small'); sm.textContent = ' of ' + it.q;
+        sp.appendChild(sm);
+        const pl = document.createElement('button'); pl.className = 'pm'; pl.textContent = '+';
+        pl.onclick = () => { if(it.h < it.q) it.h++; upd(); };
+        const rm = document.createElement('button'); rm.className = 'pm'; rm.textContent = '\u00D7';
+        rm.setAttribute('aria-label', 'Remove item');
+        rm.onclick = () => { it.removed = true; upd(); };
+        ctl.append(mi, sp, pl, rm);
+      }
+      r.append(nm, ctl); c.appendChild(r);
     });
     list.appendChild(c);
   });
@@ -154,19 +179,21 @@ function render(){
   $('res').hidden = false;
 }
 
-// Build the reply: confirmed items, and anything we cannot fill
+// Build the reply: confirmed items, and anything we cannot fill (removed items are left out)
 function build(){
   const ok = [], sorry = [];
   O.secs.forEach(s => {
-    const got = s.items.filter(it => it.h > 0);
-    const miss = s.items.filter(it => it.h < it.q);
+    const items = kept(s);
+    const got = items.filter(it => it.h > 0);
+    const miss = items.filter(it => it.h < it.q);
     if(got.length){ ok.push(s.n + '\n' + got.map(it => '  ' + it.h + ' ' + it.f).join('\n')); }
     miss.forEach(it => sorry.push('  ' + (it.q - it.h) + ' ' + it.f + ' (' + s.n + ')'));
   });
   let msg = 'CONFIRMED' + (O.store ? ' - ' + O.store : '') + '\n\n' + (ok.join('\n\n') || 'Nothing confirmed yet.');
   if(sorry.length) msg += "\n\nSorry, we don't have these:\n" + sorry.join('\n');
   $('msg').value = msg;
-  $('status').textContent = 'Read ' + O.secs.length + ' products, ' + O.secs.reduce((n,s) => n + s.items.length, 0) + ' items' + (O.reqs.length ? ', ' + O.reqs.length + ' request lines' : '') + '.';
+  const n = O.secs.reduce((t,s) => t + kept(s).length, 0);
+  $('status').textContent = 'Read ' + O.secs.length + ' products, ' + n + ' items' + (O.reqs.length ? ', ' + O.reqs.length + ' request lines' : '') + '.';
 }
 
 function upd(){ render(); }
